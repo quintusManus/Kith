@@ -23,7 +23,7 @@ struct TodayView: View {
                     digestList
                 }
             }
-            .navigationTitle(Date.now.formatted(.dateTime.weekday(.wide).month(.wide).day()))
+            .navigationTitle(Date.now.formatted(.dateTime.weekday(.wide).month(.abbreviated).day()))
             .navigationDestination(for: Person.self) { PersonDetailView(person: $0) }
             .sheet(isPresented: $showingAdd) { PersonEditView(person: nil) }
         }
