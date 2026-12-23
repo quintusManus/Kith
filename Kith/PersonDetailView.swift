@@ -1,29 +1,43 @@
 import SwiftUI
 import SwiftData
+import UIKit
+import MessageUI
 
 struct PersonDetailView: View {
     @Environment(\.modelContext) var context
     @Environment(\.dismiss) var dismiss
+    @Environment(\.openURL) var openURL
     @Bindable var person: Person
     @State var sheet: DetailSheet?
     @State var newGift = ""
     @State var showDone = false
+    @State var showAllCatchUps = false
+    @State var choosingContact = false
+    @State var contactProblem: ContactProblem?
 
     init(person: Person) {
         self.person = person
     }
 
+    enum ContactProblem {
+        case noAccess, notFound
+    }
+
     enum DetailSheet: Identifiable {
-        case edit, catchUp, reminder, keyDate
+        case edit, reminder, keyDate, message
+        case catchUp(Note?)
         case note(Note?)
+        case contact(LoadedContact)
 
         var id: String {
             switch self {
             case .edit: return "edit"
-            case .catchUp: return "catchUp"
+            case .catchUp(let n): return "catchUp-\(n?.id.uuidString ?? "new")"
             case .reminder: return "reminder"
             case .keyDate: return "keyDate"
+            case .message: return "message"
             case .note(let n): return "note-\(n?.id.uuidString ?? "new")"
+            case .contact(let c): return "contact-\(c.id)"
             }
         }
     }
@@ -32,6 +46,24 @@ struct PersonDetailView: View {
         List {
             Section { header }
                 .listRowBackground(Color.clear)
+
+            if !person.catchUps.isEmpty {
+                Section("Catch-ups") {
+                    let all = person.catchUps
+                    ForEach(showAllCatchUps ? all : Array(all.prefix(3))) { entry in
+                        Button { sheet = .catchUp(entry) } label: { CatchUpRow(entry: entry) }
+                            .buttonStyle(.plain)
+                            .swipeActions {
+                                Button(role: .destructive) { removeCatchUp(entry) } label: { Label("Delete", systemImage: "trash") }
+                            }
+                    }
+                    if all.count > 3 {
+                        Button(showAllCatchUps ? "Show fewer" : "Show all \(all.count)") {
+                            withAnimation { showAllCatchUps.toggle() }
+                        }
+                    }
+                }
+            }
 
             Section("Reminders") {
                 ForEach(person.openReminders) { r in
@@ -126,11 +158,35 @@ struct PersonDetailView: View {
         .sheet(item: $sheet) { s in
             switch s {
             case .edit: PersonEditView(person: person, onDelete: deletePerson)
-            case .catchUp: CatchUpSheet(person: person)
+            case .catchUp(let n): CatchUpSheet(person: person, entry: n)
             case .reminder: ReminderSheet(person: person)
             case .keyDate: KeyDateSheet(person: person)
+            case .message:
+                MessageComposer(number: person.dialableNumber) {
+                    try? person.logCatchUp(direction: .me, method: .text, oncePerDay: true, in: context)
+                }
+                .ignoresSafeArea()
             case .note(let n): NoteSheet(person: person, note: n)
+            case .contact(let c): ContactCardSheet(contact: c.contact)
             }
+        }
+        .contactPicker(isPresented: $choosingContact) { person.link(to: $0) }
+        .alert(
+            contactProblem == .noAccess ? "Kith can't open Contacts" : "Contact not found",
+            isPresented: Binding(get: { contactProblem != nil }, set: { if !$0 { contactProblem = nil } }),
+            presenting: contactProblem
+        ) { problem in
+            if problem == .notFound {
+                Button("Choose another contact") { choosingContact = true }
+            }
+            Button("Open Settings") {
+                if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: { problem in
+            Text(problem == .noAccess
+                 ? "Allow access to Contacts in Settings to see \(person.firstName)'s card."
+                 : "It may have been deleted, or Kith may not have access to it. You can check access in Settings.")
         }
     }
 
@@ -155,12 +211,20 @@ struct PersonDetailView: View {
                     Label("\(nb.formatted(.dateTime.month(.wide).day())) (\(diff == 0 ? "today" : "in \(plural(diff, "day"))")\(turns))",
                           systemImage: "gift")
                 }
-                if !person.phone.isEmpty,
-                   let url = URL(string: "tel:\(person.phone.filter { $0.isNumber || $0 == "+" })") {
-                    Link(destination: url) { Label(person.phone, systemImage: "phone") }
+                if !person.dialableNumber.isEmpty {
+                    Button { leave(for: .call) } label: { Label(person.phone, systemImage: "phone") }
+                        .accessibilityHint("Calls \(person.firstName)")
+                    Button(action: sendMessage) { Label("Send a message", systemImage: "message") }
                 }
                 if !person.email.isEmpty, let url = URL(string: "mailto:\(person.email)") {
                     Link(destination: url) { Label(person.email, systemImage: "envelope") }
+                }
+                if person.isLinkedToContact {
+                    Button { openContact() } label: { Label("View in Contacts", systemImage: "person.crop.circle") }
+                } else {
+                    Button { choosingContact = true } label: {
+                        Label("Link to a contact", systemImage: "person.crop.circle.badge.plus")
+                    }
                 }
             }
             .font(.subheadline)
@@ -172,7 +236,7 @@ struct PersonDetailView: View {
                 .background((person.nudgeDue ? Theme.due : Theme.accent).opacity(0.13),
                             in: RoundedRectangle(cornerRadius: 12))
 
-            Button { sheet = .catchUp } label: {
+            Button { sheet = .catchUp(nil) } label: {
                 Label("Log a catch-up", systemImage: "checkmark.bubble").frame(maxWidth: .infinity)
             }
             .buttonStyle(.borderedProminent)
@@ -195,6 +259,34 @@ struct PersonDetailView: View {
 
     // MARK: Actions
 
+    private func sendMessage() {
+        if MFMessageComposeViewController.canSendText() {
+            sheet = .message
+        } else {
+            leave(for: .message)
+        }
+    }
+
+    /// Opens Phone or Messages. Kith asks whether to log it when you come back.
+    private func leave(for kind: PendingContact.Kind) {
+        let scheme = kind == .call ? "tel" : "sms"
+        guard let url = URL(string: "\(scheme):\(person.dialableNumber)") else { return }
+        PendingContact.start(kind, with: person)
+        openURL(url) { opened in
+            if !opened { PendingContact.clear() }
+        }
+    }
+
+    private func openContact() {
+        Task {
+            switch await ContactLookup.load(id: person.contactID) {
+            case .found(let c): sheet = .contact(c)
+            case .noAccess: contactProblem = .noAccess
+            case .notFound: contactProblem = .notFound
+            }
+        }
+    }
+
     private func addGift() {
         let t = newGift.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !t.isEmpty else { return }
@@ -206,6 +298,11 @@ struct PersonDetailView: View {
 
     private func remove(_ r: Reminder) { person.reminders?.removeAll { $0 === r }; context.delete(r) }
     private func remove(_ n: Note) { person.notes?.removeAll { $0 === n }; context.delete(n) }
+    private func removeCatchUp(_ entry: Note) {
+        let date = entry.date
+        remove(entry)
+        person.refreshLastContact(replacing: date)
+    }
     private func remove(_ k: KeyDate) { person.keyDates?.removeAll { $0 === k }; context.delete(k) }
     private func remove(_ g: GiftIdea) { person.gifts?.removeAll { $0 === g }; context.delete(g) }
 

@@ -1,5 +1,6 @@
 import SwiftUI
 import SwiftData
+import AppIntents
 
 @main
 struct KithApp: App {
@@ -7,7 +8,7 @@ struct KithApp: App {
         WindowGroup {
             ContentView()
         }
-        .modelContainer(for: [Person.self, Note.self, Reminder.self, KeyDate.self, GiftIdea.self])
+        .modelContainer(KithStore.container)
     }
 }
 
@@ -25,7 +26,9 @@ struct ContentView: View {
                 .tabItem { Label("People", systemImage: "person.2") }
         }
         .tint(Theme.accent)
+        .confirmsPendingContact()
         .task {
+            KithShortcuts.updateAppShortcutParameters()
             await NotificationManager.shared.requestAuthorization()
             NotificationManager.shared.reschedule(context: context)
         }
@@ -33,6 +36,8 @@ struct ContentView: View {
             // Refresh scheduled notifications whenever you leave the app.
             if phase == .background || phase == .inactive {
                 NotificationManager.shared.reschedule(context: context)
+                // Lets Siri recognize the names of people you've just added.
+                KithShortcuts.updateAppShortcutParameters()
             }
         }
     }

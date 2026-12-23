@@ -24,6 +24,18 @@ struct Cadence {
     }
 }
 
+/// Suggestions for the relationship field. Anything else can be typed in.
+enum Relationship {
+    static let groups: [(title: String, options: [String])] = [
+        ("Family", ["Mother", "Father", "Sister", "Brother", "Daughter", "Son", "Grandmother", "Grandfather",
+                    "Aunt", "Uncle", "Cousin", "Niece", "Nephew", "In-law"]),
+        ("Partner", ["Partner", "Wife", "Husband", "Girlfriend", "Boyfriend"]),
+        ("Friends", ["Friend", "Best friend", "Childhood friend", "College friend", "Family friend"]),
+        ("Work and school", ["Colleague", "Former colleague", "Manager", "Mentor", "Classmate", "Teacher"]),
+        ("Community", ["Neighbor", "Roommate", "Teammate"]),
+    ]
+}
+
 enum Day {
     static var cal: Calendar { Calendar.current }
 
@@ -148,7 +160,7 @@ extension Person {
     }
 
     var sortedNotes: [Note] {
-        (notes ?? []).sorted {
+        (notes ?? []).filter { !$0.isCatchUp }.sorted {
             if $0.pinned != $1.pinned { return $0.pinned }
             return $0.date > $1.date
         }

@@ -11,6 +11,7 @@ final class Person {
     var relationship: String = ""
     var phone: String = ""
     var email: String = ""
+    var contactID: String = ""   // linked card in the Contacts app; empty means not linked
     var birthdayMonth: Int = 0   // 0 means no birthday saved
     var birthdayDay: Int = 0
     var birthYear: Int = 0       // 0 means year unknown
@@ -39,6 +40,8 @@ final class Note {
     var date: Date = Date()
     var pinned: Bool = false
     var isCatchUp: Bool = false
+    var directionRaw: String = ""   // CatchUpDirection; only used for catch-ups
+    var methodRaw: String = ""      // CatchUpMethod; only used for catch-ups
     var person: Person?
 
     init(text: String, date: Date = .now, isCatchUp: Bool = false) {

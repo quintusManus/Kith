@@ -1,4 +1,5 @@
 import SwiftUI
+import SwiftData
 import UIKit
 
 enum Theme {
@@ -151,6 +152,7 @@ struct TimelineRow: View {
 }
 
 struct NudgeRow: View {
+    @Environment(\.modelContext) private var context
     let person: Person
 
     var body: some View {
@@ -164,7 +166,7 @@ struct NudgeRow: View {
                 }
             }
             Button("Caught up") {
-                withAnimation { person.lastContact = .now }
+                withAnimation { try? person.logCatchUp(in: context) }
             }
             .buttonStyle(.bordered)
             .controlSize(.small)
@@ -184,13 +186,6 @@ struct NoteRow: View {
                 if note.pinned {
                     Image(systemName: "pin.fill").font(.caption).foregroundStyle(Theme.accent)
                         .accessibilityLabel("Pinned")
-                }
-                if note.isCatchUp {
-                    Text("Catch-up")
-                        .font(.caption.weight(.semibold))
-                        .padding(.horizontal, 8).padding(.vertical, 2)
-                        .background(Theme.accent.opacity(0.15), in: Capsule())
-                        .foregroundStyle(Theme.accent)
                 }
                 Text(note.date.formatted(date: .abbreviated, time: .omitted))
                     .font(.caption)

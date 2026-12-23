@@ -13,6 +13,9 @@ struct PersonEditView: View {
     @State var relationship = ""
     @State var phone = ""
     @State var email = ""
+    @State var contactID = ""
+    @State var choosingContact = false
+    @State var firstNote = ""
     @State var hasBirthday = false
     @State var month = 1
     @State var day = 1
@@ -35,7 +38,36 @@ struct PersonEditView: View {
             Form {
                 Section {
                     TextField("Name", text: $name).textContentType(.name)
-                    TextField("Relationship (family, college friend…)", text: $relationship)
+                    HStack {
+                        TextField("Relationship to you", text: $relationship)
+                        Menu {
+                            ForEach(Relationship.groups, id: \.title) { group in
+                                Menu(group.title) {
+                                    ForEach(group.options, id: \.self) { option in
+                                        Button(option) { relationship = option }
+                                    }
+                                }
+                            }
+                        } label: {
+                            Image(systemName: "chevron.up.chevron.down")
+                                .padding(.leading, 12)
+                                .contentShape(Rectangle())
+                        }
+                        .accessibilityLabel("Choose a relationship")
+                    }
+                }
+                Section {
+                    Button { choosingContact = true } label: {
+                        Label(contactID.isEmpty ? "Link to a contact" : "Change linked contact",
+                              systemImage: "person.crop.circle.badge.plus")
+                    }
+                    if !contactID.isEmpty {
+                        Button("Unlink contact", role: .destructive) { contactID = "" }
+                    }
+                } footer: {
+                    Text(contactID.isEmpty
+                         ? "Fills in any blank details from your Contacts app."
+                         : "Linked to your Contacts app.")
                 }
                 Section("Birthday") {
                     Toggle("Add birthday", isOn: $hasBirthday.animation())
@@ -72,6 +104,12 @@ struct PersonEditView: View {
                 } footer: {
                     Text("Kith nudges you when it's been this long since your last catch-up.")
                 }
+                if person == nil {
+                    Section("Note (optional)") {
+                        TextField("Something to remember about them", text: $firstNote, axis: .vertical)
+                            .lineLimit(3...8)
+                    }
+                }
                 if person != nil {
                     Section {
                         Button("Delete person", role: .destructive) { confirmDelete = true }
@@ -91,6 +129,7 @@ struct PersonEditView: View {
             } message: {
                 Text("Their notes, reminders, and dates will be deleted too.")
             }
+            .contactPicker(isPresented: $choosingContact, onPick: fill)
             .onAppear(perform: load)
         }
     }
@@ -103,11 +142,26 @@ struct PersonEditView: View {
         relationship = p.relationship
         phone = p.phone
         email = p.email
+        contactID = p.contactID
         hasBirthday = p.hasBirthday
         if p.hasBirthday { month = p.birthdayMonth; day = p.birthdayDay }
         year = p.birthYear > 0 ? String(p.birthYear) : ""
         cadence = p.cadenceDays
         if let lc = p.lastContact { hasLastContact = true; lastContact = lc }
+    }
+
+    /// Links the contact and fills in fields that are still blank.
+    private func fill(from info: ContactInfo) {
+        contactID = info.id
+        if trimmedName.isEmpty { name = info.name }
+        if phone.isEmpty { phone = info.phone }
+        if email.isEmpty { email = info.email }
+        if !hasBirthday, info.birthdayMonth > 0 {
+            hasBirthday = true
+            month = info.birthdayMonth
+            day = info.birthdayDay
+            year = info.birthYear > 0 ? String(info.birthYear) : ""
+        }
     }
 
     private func save() {
@@ -123,53 +177,17 @@ struct PersonEditView: View {
         p.relationship = relationship.trimmingCharacters(in: .whitespacesAndNewlines)
         p.phone = phone.trimmingCharacters(in: .whitespacesAndNewlines)
         p.email = email.trimmingCharacters(in: .whitespacesAndNewlines)
+        p.contactID = contactID
         p.birthdayMonth = hasBirthday ? month : 0
         p.birthdayDay = hasBirthday ? min(day, maxDays[month - 1]) : 0
         p.birthYear = hasBirthday ? (Int(year) ?? 0) : 0
         p.cadenceDays = cadence
         p.lastContact = hasLastContact ? lastContact : nil
-        dismiss()
-    }
-}
-
-// MARK: - Log a catch-up
-
-struct CatchUpSheet: View {
-    @Environment(\.modelContext) var context
-    @Environment(\.dismiss) var dismiss
-    let person: Person
-    @State var date = Date.now
-    @State var text = ""
-
-    init(person: Person) { self.person = person }
-
-    var body: some View {
-        NavigationStack {
-            Form {
-                DatePicker("When", selection: $date, in: ...Date.now, displayedComponents: .date)
-                Section("What did you talk about? (optional)") {
-                    TextEditor(text: $text).frame(minHeight: 140)
-                }
-            }
-            .navigationTitle("Catch-up with \(person.firstName)")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
-                ToolbarItem(placement: .confirmationAction) { Button("Save") { save() } }
-            }
-        }
-        .presentationDetents([.medium, .large])
-    }
-
-    private func save() {
-        if person.lastContact.map({ date > $0 }) ?? true {
-            person.lastContact = date
-        }
-        let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        if !t.isEmpty {
-            let n = Note(text: t, date: date, isCatchUp: true)
+        let noteText = firstNote.trimmingCharacters(in: .whitespacesAndNewlines)
+        if person == nil, !noteText.isEmpty {
+            let n = Note(text: noteText)
             context.insert(n)
-            n.person = person
+            n.person = p
         }
         dismiss()
     }
