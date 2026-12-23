@@ -23,10 +23,25 @@ struct TodayView: View {
                     digestList
                 }
             }
-            .navigationTitle(Date.now.formatted(.dateTime.weekday(.wide).month(.abbreviated).day()))
+            .navigationTitle(today)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                // Large navigation titles are always left-aligned, so the date goes in the center of the bar.
+                ToolbarItem(placement: .principal) {
+                    Text(today)
+                        .font(.title.bold())
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.6)
+                        .accessibilityAddTraits(.isHeader)
+                }
+            }
             .navigationDestination(for: Person.self) { PersonDetailView(person: $0) }
             .sheet(isPresented: $showingAdd) { PersonEditView(person: nil) }
         }
+    }
+
+    private var today: String {
+        Date.now.formatted(.dateTime.weekday(.wide).month(.abbreviated).day())
     }
 
     private var digestList: some View {
