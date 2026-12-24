@@ -205,6 +205,9 @@ struct PersonDetailView: View {
             }
 
             VStack(alignment: .leading, spacing: 6) {
+                if !person.sortedFolders.isEmpty {
+                    Label(person.sortedFolders.map(\.name).joined(separator: ", "), systemImage: "folder")
+                }
                 if let nb = person.nextBirthday {
                     let diff = Day.between(.now, nb)
                     let turns = person.turningAge.map { ", turns \($0)" } ?? ""

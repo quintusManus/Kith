@@ -13,7 +13,7 @@ enum KithStore {
     static let container: ModelContainer = {
         do {
             return try ModelContainer(
-                for: Person.self, Note.self, Reminder.self, KeyDate.self, GiftIdea.self,
+                for: Person.self, Note.self, Reminder.self, KeyDate.self, GiftIdea.self, PersonFolder.self,
                 configurations: ModelConfiguration(cloudKitDatabase: .automatic)
             )
         } catch {

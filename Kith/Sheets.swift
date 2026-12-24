@@ -7,7 +7,9 @@ struct PersonEditView: View {
     @Environment(\.modelContext) var context
     @Environment(\.dismiss) var dismiss
     let person: Person?
+    var folder: PersonFolder?
     var onDelete: (() -> Void)?
+    @Query(sort: \PersonFolder.name) var folders: [PersonFolder]
 
     @State var name = ""
     @State var relationship = ""
@@ -16,6 +18,8 @@ struct PersonEditView: View {
     @State var contactID = ""
     @State var choosingContact = false
     @State var firstNote = ""
+    @State var folderIDs: Set<UUID> = []
+    @State var newFolder = ""
     @State var hasBirthday = false
     @State var month = 1
     @State var day = 1
@@ -26,8 +30,9 @@ struct PersonEditView: View {
     @State var confirmDelete = false
     @State var loaded = false
 
-    init(person: Person?, onDelete: (() -> Void)? = nil) {
+    init(person: Person?, folder: PersonFolder? = nil, onDelete: (() -> Void)? = nil) {
         self.person = person
+        self.folder = folder
         self.onDelete = onDelete
     }
 
@@ -68,6 +73,12 @@ struct PersonEditView: View {
                     Text(contactID.isEmpty
                          ? "Fills in any blank details from your Contacts app."
                          : "Linked to your Contacts app.")
+                }
+                Section("Folders") {
+                    ForEach(folders) { f in
+                        CheckRow(title: f.name, id: f.id, chosen: $folderIDs)
+                    }
+                    TextField("New folder", text: $newFolder)
                 }
                 Section("Birthday") {
                     Toggle("Add birthday", isOn: $hasBirthday.animation())
@@ -137,7 +148,9 @@ struct PersonEditView: View {
     private func load() {
         guard !loaded else { return }
         loaded = true
+        if let folder { folderIDs = [folder.id] }
         guard let p = person else { return }
+        folderIDs = Set((p.folders ?? []).map(\.id))
         name = p.name
         relationship = p.relationship
         phone = p.phone
@@ -183,6 +196,18 @@ struct PersonEditView: View {
         p.birthYear = hasBirthday ? (Int(year) ?? 0) : 0
         p.cadenceDays = cadence
         p.lastContact = hasLastContact ? lastContact : nil
+        var chosenFolders = folders.filter { folderIDs.contains($0.id) }
+        let folderName = newFolder.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !folderName.isEmpty {
+            if let existing = folders.named(folderName) {
+                if !chosenFolders.contains(where: { $0 === existing }) { chosenFolders.append(existing) }
+            } else {
+                let f = PersonFolder(name: folderName)
+                context.insert(f)
+                chosenFolders.append(f)
+            }
+        }
+        p.folders = chosenFolders
         let noteText = firstNote.trimmingCharacters(in: .whitespacesAndNewlines)
         if person == nil, !noteText.isEmpty {
             let n = Note(text: noteText)

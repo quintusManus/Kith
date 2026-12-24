@@ -27,6 +27,23 @@ final class Person {
     var keyDates: [KeyDate]? = []
     @Relationship(deleteRule: .cascade, inverse: \GiftIdea.person)
     var gifts: [GiftIdea]? = []
+    var folders: [PersonFolder]? = []
+
+    init(name: String) {
+        self.name = name
+    }
+}
+
+/// A group of people, like "UPS". Someone can be in several folders.
+@Model
+final class PersonFolder {
+    var id: UUID = UUID()
+    var name: String = ""
+    var createdAt: Date = Date()
+
+    // Deleting a folder keeps its people.
+    @Relationship(deleteRule: .nullify, inverse: \Person.folders)
+    var people: [Person]? = []
 
     init(name: String) {
         self.name = name
