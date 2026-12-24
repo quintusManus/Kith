@@ -240,7 +240,7 @@ struct PersonDetailView: View {
                             in: RoundedRectangle(cornerRadius: 12))
 
             Button { sheet = .catchUp(nil) } label: {
-                Label("Log a catch-up", systemImage: "checkmark.bubble").frame(maxWidth: .infinity)
+                Text("Log a catch-up").frame(maxWidth: .infinity)
             }
             .buttonStyle(.borderedProminent)
             .controlSize(.large)

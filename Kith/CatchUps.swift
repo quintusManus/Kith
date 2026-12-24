@@ -131,6 +131,34 @@ struct CatchUpRow: View {
 
 // MARK: - Log or edit a catch-up
 
+struct CatchUpDirectionPicker: View {
+    let name: String
+    @Binding var selection: CatchUpDirection?
+
+    var body: some View {
+        Picker("Who reached out?", selection: $selection) {
+            Text("You").tag(CatchUpDirection?.some(.me))
+            Text(name).tag(CatchUpDirection?.some(.them))
+            Text("Mutual").tag(CatchUpDirection?.some(.mutual))
+        }
+        .pickerStyle(.segmented)
+        .labelsHidden()
+    }
+}
+
+struct CatchUpMethodPicker: View {
+    @Binding var selection: CatchUpMethod?
+
+    var body: some View {
+        Picker("How", selection: $selection) {
+            Text("Not set").tag(CatchUpMethod?.none)
+            ForEach(CatchUpMethod.allCases) { m in
+                Label(m.label, systemImage: m.symbol).tag(CatchUpMethod?.some(m))
+            }
+        }
+    }
+}
+
 struct CatchUpSheet: View {
     @Environment(\.modelContext) var context
     @Environment(\.dismiss) var dismiss
@@ -154,21 +182,10 @@ struct CatchUpSheet: View {
         NavigationStack {
             Form {
                 Section("Who reached out?") {
-                    Picker("Who reached out?", selection: $direction) {
-                        Text("You").tag(CatchUpDirection?.some(.me))
-                        Text(person.firstName).tag(CatchUpDirection?.some(.them))
-                        Text("Mutual").tag(CatchUpDirection?.some(.mutual))
-                    }
-                    .pickerStyle(.segmented)
-                    .labelsHidden()
+                    CatchUpDirectionPicker(name: person.firstName, selection: $direction)
                 }
                 Section {
-                    Picker("How", selection: $method) {
-                        Text("Not set").tag(CatchUpMethod?.none)
-                        ForEach(CatchUpMethod.allCases) { m in
-                            Label(m.label, systemImage: m.symbol).tag(CatchUpMethod?.some(m))
-                        }
-                    }
+                    CatchUpMethodPicker(selection: $method)
                     DatePicker("When", selection: $date, in: ...Date.now, displayedComponents: .date)
                 }
                 Section("What was it about? (optional)") {

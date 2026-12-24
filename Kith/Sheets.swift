@@ -20,6 +20,11 @@ struct PersonEditView: View {
     @State var firstNote = ""
     @State var folderIDs: Set<UUID> = []
     @State var newFolder = ""
+    @State var newFolders: [String] = []   // created when the person is saved
+    @FocusState var typingFolder: Bool
+    @State var direction: CatchUpDirection? = .me
+    @State var method: CatchUpMethod?
+    @State var catchUpText = ""
     @State var hasBirthday = false
     @State var month = 1
     @State var day = 1
@@ -78,7 +83,28 @@ struct PersonEditView: View {
                     ForEach(folders) { f in
                         CheckRow(title: f.name, id: f.id, chosen: $folderIDs)
                     }
-                    TextField("New folder", text: $newFolder)
+                    ForEach(newFolders, id: \.self) { folderName in
+                        HStack {
+                            Text(folderName)
+                            Spacer(minLength: 8)
+                            Button { withAnimation { newFolders.removeAll { $0 == folderName } } } label: {
+                                Image(systemName: "checkmark.circle.fill").font(.title3)
+                            }
+                            .buttonStyle(.borderless)
+                            .accessibilityLabel("Remove \(folderName)")
+                        }
+                    }
+                    HStack {
+                        TextField("New folder", text: $newFolder)
+                            .focused($typingFolder)
+                            .submitLabel(.done)
+                            .onSubmit(addFolder)
+                        if !trimmedFolder.isEmpty {
+                            Button("Add", action: addFolder)
+                                .buttonStyle(.borderless)
+                                .accessibilityLabel("Add folder")
+                        }
+                    }
                 }
                 Section("Birthday") {
                     Toggle("Add birthday", isOn: $hasBirthday.animation())
@@ -108,14 +134,29 @@ struct PersonEditView: View {
                     Picker("Check in", selection: $cadence) {
                         ForEach(Cadence.options, id: \.days) { Text($0.label).tag($0.days) }
                     }
-                    Toggle("I know when we last caught up", isOn: $hasLastContact.animation())
-                    if hasLastContact {
-                        DatePicker("Last caught up", selection: $lastContact, in: ...Date.now, displayedComponents: .date)
+                    if person != nil {
+                        Toggle("I know when we last caught up", isOn: $hasLastContact.animation())
+                        if hasLastContact {
+                            DatePicker("Last caught up", selection: $lastContact, in: ...Date.now, displayedComponents: .date)
+                        }
                     }
                 } footer: {
                     Text("Kith nudges you when it's been this long since your last catch-up.")
                 }
                 if person == nil {
+                    Section {
+                        Toggle("Add your last catch-up", isOn: $hasLastContact.animation())
+                        if hasLastContact {
+                            VStack(alignment: .leading, spacing: 8) {
+                                Text("Who reached out?")
+                                CatchUpDirectionPicker(name: typedFirstName, selection: $direction)
+                            }
+                            CatchUpMethodPicker(selection: $method)
+                            DatePicker("When", selection: $lastContact, in: ...Date.now, displayedComponents: .date)
+                            TextField("What was it about? (optional)", text: $catchUpText, axis: .vertical)
+                                .lineLimit(2...8)
+                        }
+                    }
                     Section("Note (optional)") {
                         TextField("Something to remember about them", text: $firstNote, axis: .vertical)
                             .lineLimit(3...8)
@@ -127,6 +168,7 @@ struct PersonEditView: View {
                     }
                 }
             }
+            .scrollDismissesKeyboard(.immediately)
             .navigationTitle(person.map { "Edit \($0.firstName)" } ?? "Add person")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -143,6 +185,24 @@ struct PersonEditView: View {
             .contactPicker(isPresented: $choosingContact, onPick: fill)
             .onAppear(perform: load)
         }
+    }
+
+    private var trimmedFolder: String { newFolder.trimmingCharacters(in: .whitespacesAndNewlines) }
+    private var typedFirstName: String { trimmedName.split(separator: " ").first.map(String.init) ?? "Them" }
+
+    /// Adds the typed folder to the list, or ticks it if it already exists.
+    private func addFolder() {
+        let folderName = trimmedFolder
+        guard !folderName.isEmpty else { return }
+        withAnimation {
+            if let existing = folders.named(folderName) {
+                folderIDs.insert(existing.id)
+            } else if !newFolders.contains(where: { $0.localizedCaseInsensitiveCompare(folderName) == .orderedSame }) {
+                newFolders.append(folderName)
+            }
+        }
+        newFolder = ""
+        typingFolder = true
     }
 
     private func load() {
@@ -178,6 +238,7 @@ struct PersonEditView: View {
     }
 
     private func save() {
+        addFolder()   // includes a folder that was typed but not added yet
         let p: Person
         if let person {
             p = person
@@ -195,17 +256,12 @@ struct PersonEditView: View {
         p.birthdayDay = hasBirthday ? min(day, maxDays[month - 1]) : 0
         p.birthYear = hasBirthday ? (Int(year) ?? 0) : 0
         p.cadenceDays = cadence
-        p.lastContact = hasLastContact ? lastContact : nil
+        if person != nil { p.lastContact = hasLastContact ? lastContact : nil }
         var chosenFolders = folders.filter { folderIDs.contains($0.id) }
-        let folderName = newFolder.trimmingCharacters(in: .whitespacesAndNewlines)
-        if !folderName.isEmpty {
-            if let existing = folders.named(folderName) {
-                if !chosenFolders.contains(where: { $0 === existing }) { chosenFolders.append(existing) }
-            } else {
-                let f = PersonFolder(name: folderName)
-                context.insert(f)
-                chosenFolders.append(f)
-            }
+        for folderName in newFolders {
+            let f = PersonFolder(name: folderName)
+            context.insert(f)
+            chosenFolders.append(f)
         }
         p.folders = chosenFolders
         let noteText = firstNote.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -213,6 +269,9 @@ struct PersonEditView: View {
             let n = Note(text: noteText)
             context.insert(n)
             n.person = p
+        }
+        if person == nil, hasLastContact {
+            try? p.logCatchUp(catchUpText, direction: direction, method: method, date: lastContact, in: context)
         }
         dismiss()
     }
