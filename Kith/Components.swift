@@ -13,25 +13,43 @@ enum Theme {
             ? UIColor(red: 0.91, green: 0.56, blue: 0.48, alpha: 1)
             : UIColor(red: 0.66, green: 0.27, blue: 0.18, alpha: 1)
     })
+
+    /// Green right after a catch-up (1), through amber halfway, to red when it's time to check in (0).
+    static func warmth(_ value: Double) -> Color {
+        typealias RGB = (r: Double, g: Double, b: Double)
+        return Color(uiColor: UIColor { trait in
+            let dark = trait.userInterfaceStyle == .dark
+            let green: RGB = dark ? (0.42, 0.80, 0.56) : (0.18, 0.56, 0.36)
+            let amber: RGB = dark ? (0.96, 0.76, 0.32) : (0.88, 0.62, 0.10)
+            let red: RGB = dark ? (0.95, 0.45, 0.38) : (0.80, 0.24, 0.16)
+            let w = min(max(value, 0), 1)
+            let (from, to, t) = w < 0.5 ? (red, amber, w * 2) : (amber, green, w * 2 - 1)
+            return UIColor(red: from.r + (to.r - from.r) * t,
+                           green: from.g + (to.g - from.g) * t,
+                           blue: from.b + (to.b - from.b) * t, alpha: 1)
+        })
+    }
 }
 
-/// Initials inside a ring that drains as time passes since your last catch-up.
-/// When it's time to reach out, the ring turns into a dashed warning color.
+/// Initials inside a ring that drains as time passes since your last catch-up,
+/// fading from green through amber to red. When it's time to reach out, it turns dashed.
 struct WarmthAvatar: View {
     let person: Person
     var size: CGFloat = 44
 
     var body: some View {
         let hasRing = person.cadenceDays > 0
+        let color = Theme.warmth(person.warmth)
+        let width = max(3, size * 0.055)
         ZStack {
             if hasRing {
                 if person.nudgeDue {
-                    Circle().stroke(Theme.due, style: StrokeStyle(lineWidth: 3, dash: [3, 3.5]))
+                    Circle().stroke(color, style: StrokeStyle(lineWidth: width, dash: [width, width * 1.2]))
                 } else {
-                    Circle().stroke(Color.secondary.opacity(0.25), lineWidth: 3)
+                    Circle().stroke(color.opacity(0.25), lineWidth: width)
                     Circle()
                         .trim(from: 0, to: max(0.01, person.warmth))
-                        .stroke(Theme.accent, style: StrokeStyle(lineWidth: 3, lineCap: .round))
+                        .stroke(color, style: StrokeStyle(lineWidth: width, lineCap: .round))
                         .rotationEffect(.degrees(-90))
                 }
             }
@@ -48,6 +66,38 @@ struct WarmthAvatar: View {
     }
 }
 
+/// How long it's been since you caught up, and when to check in next.
+struct LastContactCard: View {
+    let person: Person
+
+    var body: some View {
+        let days = person.daysSinceContact
+        let tint = person.cadenceDays > 0 ? Theme.warmth(person.warmth) : Theme.accent
+        VStack(alignment: .leading, spacing: 2) {
+            if person.lastContact == nil {
+                Text("No catch-ups yet").font(.system(.title2, design: .serif))
+            } else {
+                Text(days < 2 ? Day.ago(days).capitalizedFirst : Day.span(days))
+                    .font(.system(.title, design: .serif))
+                Text(days < 2 ? "was your last catch-up" : "since you last caught up")
+                    .foregroundStyle(.secondary)
+            }
+            if let next = person.nextCheckIn {
+                let left = Day.between(.now, next)
+                Text(left <= 0
+                     ? "It's time to reach out. You check in \(Cadence.label(for: person.cadenceDays).lowercased())."
+                     : "Next check-in \(left == 1 ? "tomorrow" : "in \(plural(left, "day"))") (\(Cadence.label(for: person.cadenceDays).lowercased()))")
+                    .padding(.top, 6)
+            }
+        }
+        .font(.subheadline)
+        .padding(14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(tint.opacity(0.15), in: RoundedRectangle(cornerRadius: 12))
+        .accessibilityElement(children: .combine)
+    }
+}
+
 struct PersonRow: View {
     let person: Person
 
@@ -59,6 +109,16 @@ struct PersonRow: View {
                 Text(person.subtitle)
                     .font(.subheadline)
                     .foregroundStyle(person.nudgeDue ? Theme.due : Color.secondary)
+            }
+            .alignmentGuide(.listRowSeparatorLeading) { $0[.leading] }
+            if person.lastContact != nil {
+                Spacer(minLength: 8)
+                Text(Day.ago(person.daysSinceContact).capitalizedFirst)
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .layoutPriority(1)
+                    .accessibilityLabel("Last caught up \(Day.ago(person.daysSinceContact))")
             }
         }
         .padding(.vertical, 2)

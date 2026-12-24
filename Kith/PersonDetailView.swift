@@ -232,12 +232,7 @@ struct PersonDetailView: View {
             }
             .font(.subheadline)
 
-            Text(statusLine)
-                .font(.subheadline)
-                .padding(12)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .background((person.nudgeDue ? Theme.due : Theme.accent).opacity(0.13),
-                            in: RoundedRectangle(cornerRadius: 12))
+            LastContactCard(person: person)
 
             Button { sheet = .catchUp(nil) } label: {
                 Text("Log a catch-up").frame(maxWidth: .infinity)
@@ -247,17 +242,6 @@ struct PersonDetailView: View {
         }
         .buttonStyle(.borderless)
         .listRowInsets(EdgeInsets(top: 8, leading: 0, bottom: 8, trailing: 0))
-    }
-
-    private var statusLine: String {
-        var s = person.lastContact == nil
-            ? "No catch-ups logged yet."
-            : "Last caught up \(Day.ago(person.daysSinceContact))."
-        if person.cadenceDays > 0 {
-            s += " You want to check in \(Cadence.label(for: person.cadenceDays).lowercased())."
-            if person.nudgeDue { s += " It's time to reach out." }
-        }
-        return s
     }
 
     // MARK: Actions
