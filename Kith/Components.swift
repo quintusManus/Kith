@@ -142,6 +142,7 @@ struct ReminderRow: View {
                 Image(systemName: reminder.done ? "checkmark.circle.fill" : "circle")
                     .font(.title2)
                     .foregroundStyle(reminder.done ? Theme.accent : Color.secondary)
+                    .frame(width: person == nil ? nil : 34)
             }
             .buttonStyle(.borderless)
             .accessibilityLabel(reminder.done ? "Mark as not done" : "Mark as done")
@@ -163,8 +164,8 @@ struct ReminderRow: View {
                     .foregroundStyle(reminder.done ? Color.secondary : Color.primary)
                 if let person {
                     Text(person.name)
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(Theme.accent)
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
                 }
             }
             Spacer(minLength: 8)
@@ -181,25 +182,35 @@ struct ReminderRow: View {
 struct EventRow: View {
     let event: UpcomingEvent
 
+    /// The first gift idea you haven't given yet, when it's a birthday.
+    private var gift: GiftIdea? {
+        event.isBirthday ? event.person.sortedGifts.first { !$0.given } : nil
+    }
+
     var body: some View {
         NavigationLink(value: event.person) {
             HStack(spacing: 12) {
                 Image(systemName: event.isBirthday ? "gift" : "calendar")
                     .foregroundStyle(Theme.accent)
-                    .frame(width: 28)
+                    .font(.title3)
+                    .frame(width: 34)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(event.title)
                     Text(event.person.name).font(.subheadline).foregroundStyle(.secondary)
+                    if let gift {
+                        Text("Gift idea: \(gift.text)").font(.subheadline).foregroundStyle(.secondary)
+                    }
                 }
                 Spacer(minLength: 8)
                 Text(Day.relative(event.diff, date: event.date))
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
+                    .font(event.diff == 0 ? .subheadline.weight(.semibold) : .subheadline)
+                    .foregroundStyle(event.diff == 0 ? Theme.accent : Color.secondary)
             }
         }
     }
 }
 
+/// One thing to do on the Today tab.
 struct TimelineRow: View {
     let entry: TimelineEntry
 
@@ -207,30 +218,46 @@ struct TimelineRow: View {
         switch entry.kind {
         case .reminder(let r): ReminderRow(reminder: r, person: entry.person)
         case .event(let e): EventRow(event: e)
+        case .checkIn: CheckInRow(person: entry.person, diff: entry.diff)
         }
     }
 }
 
-struct NudgeRow: View {
+/// Someone to get in touch with, now or in the next few days.
+struct CheckInRow: View {
     @Environment(\.modelContext) private var context
     let person: Person
+    let diff: Int
 
     var body: some View {
         HStack(spacing: 12) {
             NavigationLink(value: person) {
                 HStack(spacing: 12) {
-                    WarmthAvatar(person: person, size: 40)
-                    Text(person.lastContact == nil
-                         ? "You haven't logged a catch-up with \(person.firstName) yet."
-                         : "It's been \(Day.span(person.daysSinceContact)) since you caught up with \(person.firstName).")
+                    WarmthAvatar(person: person, size: 31)
+                        .frame(width: 34)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Catch up with \(person.firstName)")
+                        Text(person.lastContact == nil ? "No catch-ups yet" : "Last: \(Day.ago(person.daysSinceContact))")
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                    }
+                    if diff > 0, let next = person.nextCheckIn {
+                        Spacer(minLength: 8)
+                        Text(Day.relative(diff, date: next))
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                    }
                 }
             }
-            Button("Caught up") {
-                withAnimation { try? person.logCatchUp(in: context) }
+            if diff <= 0 {
+                Button("Caught up") {
+                    withAnimation { try? person.logCatchUp(in: context) }
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.small)
             }
-            .buttonStyle(.bordered)
-            .controlSize(.small)
         }
+        .alignmentGuide(.listRowSeparatorLeading) { $0[.leading] + 46 }
     }
 }
 

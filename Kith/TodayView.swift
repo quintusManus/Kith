@@ -1,9 +1,11 @@
 import SwiftUI
 import SwiftData
+import UIKit
 
 struct TodayView: View {
     @Query(sort: \Person.name) var people: [Person]
     @State var showingAdd = false
+    @State private var now = Date.now
 
     init() {}
 
@@ -36,12 +38,16 @@ struct TodayView: View {
                 }
             }
             .navigationDestination(for: Person.self) { PersonDetailView(person: $0) }
+            // Sent at midnight, or when the app comes back on a later day.
+            .onReceive(NotificationCenter.default.publisher(for: UIApplication.significantTimeChangeNotification)) { _ in
+                now = .now
+            }
             .sheet(isPresented: $showingAdd) { PersonEditView(person: nil) }
         }
     }
 
     private var today: String {
-        Date.now.formatted(.dateTime.weekday(.wide).month(.abbreviated).day())
+        now.formatted(.dateTime.weekday(.wide).month(.abbreviated).day())
     }
 
     private var digestList: some View {
@@ -54,21 +60,17 @@ struct TodayView: View {
                     .listRowBackground(Color.clear)
                     .listRowInsets(EdgeInsets(top: 0, leading: 4, bottom: 0, trailing: 4))
             }
-            if !d.overdue.isEmpty {
-                Section("Overdue") { ForEach(d.overdue) { TimelineRow(entry: $0) } }
-            }
-            if !d.nudges.isEmpty {
-                Section("Time to reach out") { ForEach(d.nudges) { NudgeRow(person: $0) } }
-            }
-            if !d.week.isEmpty {
-                Section("Next 7 days") { ForEach(d.week) { TimelineRow(entry: $0) } }
-            }
-            if !d.later.isEmpty {
-                Section("Later this month") { ForEach(d.later) { TimelineRow(entry: $0) } }
-            }
-            if !d.anytime.isEmpty {
-                Section("Anytime") { ForEach(d.anytime) { TimelineRow(entry: $0) } }
-            }
+            section("Do now", d.now)
+            section("Next 7 days", d.week)
+            section("Later", d.later)
+            section("Anytime", d.anytime)
+        }
+    }
+
+    @ViewBuilder
+    private func section(_ title: String, _ entries: [TimelineEntry]) -> some View {
+        if !entries.isEmpty {
+            Section(title) { ForEach(entries) { TimelineRow(entry: $0) } }
         }
     }
 }

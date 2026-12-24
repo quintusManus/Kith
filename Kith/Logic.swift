@@ -218,60 +218,79 @@ struct TimelineEntry: Identifiable {
     enum Kind {
         case reminder(Reminder)
         case event(UpcomingEvent)
+        case checkIn
     }
     let kind: Kind
     let person: Person
+    /// Days from today; negative when it's late.
     let diff: Int
 
     var id: String {
         switch kind {
         case .reminder(let r): return "r-\(r.id)"
         case .event(let e): return e.id
+        case .checkIn: return "c-\(person.id)"
+        }
+    }
+
+    /// Lower comes first. Birthdays can't wait, then reminders, most overdue first,
+    /// then check-ins, starting with whoever has waited longest for how often you see them.
+    fileprivate var urgency: (Int, Double) {
+        switch kind {
+        case .event: return (0, 0)
+        case .reminder: return (1, Double(diff))
+        case .checkIn: return (2, -Double(person.daysSinceContact) / Double(max(person.cadenceDays, 1)))
         }
     }
 }
 
+/// Everything to do, in order of how pressing it is.
 struct TodayDigest {
-    var overdue: [TimelineEntry] = []
+    var now: [TimelineEntry] = []
     var week: [TimelineEntry] = []
     var later: [TimelineEntry] = []
     var anytime: [TimelineEntry] = []
-    var nudges: [Person] = []
 
     init(people: [Person]) {
         for p in people {
             for r in p.openReminders {
-                guard let due = r.due else {
+                if let due = r.due {
+                    add(TimelineEntry(kind: .reminder(r), person: p, diff: Day.between(.now, due)))
+                } else {
                     anytime.append(TimelineEntry(kind: .reminder(r), person: p, diff: .max))
-                    continue
                 }
-                let diff = Day.between(.now, due)
-                let e = TimelineEntry(kind: .reminder(r), person: p, diff: diff)
-                if diff < 0 { overdue.append(e) }
-                else if diff <= 7 { week.append(e) }
-                else if diff <= 30 { later.append(e) }
             }
             for ev in p.events(within: 30) {
-                let e = TimelineEntry(kind: .event(ev), person: p, diff: ev.diff)
-                if ev.diff <= 7 { week.append(e) } else { later.append(e) }
+                add(TimelineEntry(kind: .event(ev), person: p, diff: ev.diff))
             }
-            if p.nudgeDue { nudges.append(p) }
+            if let next = p.nextCheckIn {
+                let diff = Day.between(.now, next)
+                // Upcoming check-ins wait until they're close, so weekly ones aren't always listed.
+                if diff <= 0 || (diff <= 7 && p.warmth < 0.5) {
+                    add(TimelineEntry(kind: .checkIn, person: p, diff: diff))
+                }
+            }
         }
-        overdue.sort { $0.diff < $1.diff }
-        week.sort { $0.diff < $1.diff }
-        later.sort { $0.diff < $1.diff }
-        nudges.sort {
-            Double($0.daysSinceContact) / Double($0.cadenceDays) > Double($1.daysSinceContact) / Double($1.cadenceDays)
+        now.sort { $0.urgency < $1.urgency }
+        week.sort { ($0.diff, $0.urgency.0) < ($1.diff, $1.urgency.0) }
+        later.sort { ($0.diff, $0.urgency.0) < ($1.diff, $1.urgency.0) }
+    }
+
+    private mutating func add(_ e: TimelineEntry) {
+        switch e.diff {
+        case ...0: now.append(e)
+        case 1...7: week.append(e)
+        case 8...30: later.append(e)
+        default: break
         }
     }
 
     var summary: String {
-        var parts: [String] = []
-        if !overdue.isEmpty { parts.append(plural(overdue.count, "overdue reminder")) }
-        if !week.isEmpty { parts.append("\(plural(week.count, "thing")) in the next week") }
-        if !nudges.isEmpty { parts.append("\(nudges.count) \(nudges.count == 1 ? "person" : "people") to reach out to") }
-        guard let last = parts.last else { return "Nothing needs you right now. You're all caught up." }
-        if parts.count == 1 { return "You have \(last)." }
-        return "You have \(parts.dropLast().joined(separator: ", ")) and \(last)."
+        switch (now.count, week.count) {
+        case (0, 0): return "Nothing needs you right now. You're all caught up."
+        case (0, let w): return "Nothing needs you today. \(plural(w, "thing")) coming up this week."
+        case (let n, 0): return "\(plural(n, "thing")) to do today."
+        case (let n, let w): return "\(plural(n, "thing")) to do today, and \(w) more coming up this week."
+        }
     }
 }
