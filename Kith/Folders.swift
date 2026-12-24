@@ -176,3 +176,120 @@ struct CheckRow: View {
         .accessibilityAddTraits(isOn ? .isSelected : [])
     }
 }
+
+// MARK: - Choosing folders
+
+/// Ticked folders, plus new ones that are only created on save.
+struct FolderChoices {
+    var ids: Set<UUID> = []
+    var newNames: [String] = []
+    var typed = ""
+
+    var trimmed: String { typed.trimmingCharacters(in: .whitespacesAndNewlines) }
+    var isEmpty: Bool { ids.isEmpty && newNames.isEmpty && trimmed.isEmpty }
+
+    /// Adds the typed folder to the list, or ticks it if it already exists.
+    mutating func addTyped(existing: [PersonFolder]) {
+        let name = trimmed
+        typed = ""
+        guard !name.isEmpty else { return }
+        if let match = existing.named(name) {
+            ids.insert(match.id)
+        } else if !newNames.contains(where: { $0.localizedCaseInsensitiveCompare(name) == .orderedSame }) {
+            newNames.append(name)
+        }
+    }
+
+    /// The chosen folders, creating the new ones. Includes a name that was typed but not added yet.
+    func resolved(from existing: [PersonFolder], in context: ModelContext) -> [PersonFolder] {
+        var choices = self
+        choices.addTyped(existing: existing)
+        return existing.filter { choices.ids.contains($0.id) } + choices.newNames.map { name in
+            let f = PersonFolder(name: name)
+            context.insert(f)
+            return f
+        }
+    }
+}
+
+/// Form rows for ticking folders and adding new ones.
+struct FolderChoiceRows: View {
+    let folders: [PersonFolder]
+    @Binding var choices: FolderChoices
+    @FocusState private var typing: Bool
+
+    var body: some View {
+        ForEach(folders) { f in
+            CheckRow(title: f.name, id: f.id, chosen: $choices.ids)
+        }
+        ForEach(choices.newNames, id: \.self) { name in
+            HStack {
+                Text(name)
+                Spacer(minLength: 8)
+                Button { withAnimation { choices.newNames.removeAll { $0 == name } } } label: {
+                    Image(systemName: "checkmark.circle.fill").font(.title3)
+                }
+                .buttonStyle(.borderless)
+                .accessibilityLabel("Remove \(name)")
+            }
+        }
+        HStack {
+            TextField("New folder", text: $choices.typed)
+                .focused($typing)
+                .submitLabel(.done)
+                .onSubmit(add)
+            if !choices.trimmed.isEmpty {
+                Button("Add", action: add)
+                    .buttonStyle(.borderless)
+                    .accessibilityLabel("Add folder")
+            }
+        }
+    }
+
+    private func add() {
+        guard !choices.trimmed.isEmpty else { return }
+        withAnimation { choices.addTyped(existing: folders) }
+        typing = true
+    }
+}
+
+/// Adds several people to one or more folders at once.
+struct AddToFoldersSheet: View {
+    @Environment(\.modelContext) private var context
+    @Environment(\.dismiss) private var dismiss
+    @Query(sort: \PersonFolder.name) private var folders: [PersonFolder]
+    let people: [Person]
+    let onAdded: () -> Void
+    @State private var choices = FolderChoices()
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    FolderChoiceRows(folders: folders, choices: $choices)
+                } footer: {
+                    Text("They'll stay in any folders they're already in.")
+                }
+            }
+            .scrollDismissesKeyboard(.immediately)
+            .navigationTitle("Add \(people.count == 1 ? people[0].firstName : "\(people.count) people")")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Done", action: save).disabled(choices.isEmpty)
+                }
+            }
+        }
+    }
+
+    private func save() {
+        for f in choices.resolved(from: folders, in: context) {
+            let current = f.people ?? []
+            f.people = current + people.filter { p in !current.contains { $0 === p } }
+        }
+        try? context.save()
+        dismiss()
+        onAdded()
+    }
+}

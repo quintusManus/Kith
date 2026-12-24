@@ -24,7 +24,7 @@ struct PersonDetailView: View {
     }
 
     enum DetailSheet: Identifiable {
-        case edit, reminder, keyDate, message
+        case edit, reminder, keyDate, message, met
         case catchUp(Note?)
         case note(Note?)
         case contact(LoadedContact)
@@ -36,6 +36,7 @@ struct PersonDetailView: View {
             case .reminder: return "reminder"
             case .keyDate: return "keyDate"
             case .message: return "message"
+            case .met: return "met"
             case .note(let n): return "note-\(n?.id.uuidString ?? "new")"
             case .contact(let c): return "contact-\(c.id)"
             }
@@ -102,6 +103,16 @@ struct PersonDetailView: View {
                 }
             }
 
+            Section("How you met") {
+                Button { sheet = .met } label: {
+                    if person.hasMetDetails {
+                        MetRow(person: person).foregroundStyle(Color.primary)
+                    } else {
+                        Label("Add how you met", systemImage: "person.2")
+                    }
+                }
+            }
+
             Section("Important dates") {
                 ForEach(person.sortedDates) { k in
                     HStack {
@@ -161,6 +172,7 @@ struct PersonDetailView: View {
             case .catchUp(let n): CatchUpSheet(person: person, entry: n)
             case .reminder: ReminderSheet(person: person)
             case .keyDate: KeyDateSheet(person: person)
+            case .met: MetSheet(person: person)
             case .message:
                 MessageComposer(number: person.dialableNumber) {
                     try? person.logCatchUp(direction: .me, method: .text, oncePerDay: true, in: context)

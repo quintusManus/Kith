@@ -17,6 +17,10 @@ final class Person {
     var birthYear: Int = 0       // 0 means year unknown
     var cadenceDays: Int = 30    // how often you want to check in; 0 turns nudges off
     var lastContact: Date?
+    var metDate: Date?           // when you first met; nil means not saved
+    var metPrecisionRaw: String = ""   // MetPrecision; empty means the exact day
+    var metPlace: String = ""
+    var metNote: String = ""
     var createdAt: Date = Date()
 
     @Relationship(deleteRule: .cascade, inverse: \Note.person)

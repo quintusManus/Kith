@@ -10,6 +10,9 @@ struct PeopleListView: View {
     @State var pendingDelete: Person?
     @State var addingFolder = false
     @State var pendingFolderDelete: PersonFolder?
+    @State var editMode: EditMode = .inactive
+    @State var selection: Set<UUID> = []
+    @State var choosingFolders = false
 
     init() {}
 
@@ -19,6 +22,36 @@ struct PeopleListView: View {
             $0.name.localizedCaseInsensitiveContains(search) ||
             $0.relationship.localizedCaseInsensitiveContains(search) ||
             $0.sortedFolders.contains { $0.name.localizedCaseInsensitiveContains(search) }
+        }
+    }
+
+    private var selecting: Bool { editMode.isEditing }
+    private var selectedPeople: [Person] { people.filter { selection.contains($0.id) } }
+
+    private func stopSelecting() {
+        withAnimation { editMode = .inactive }
+        selection = []
+    }
+
+    @ToolbarContentBuilder
+    private var toolbar: some ToolbarContent {
+        if selecting {
+            ToolbarItem(placement: .topBarLeading) {
+                Button("Cancel", action: stopSelecting)
+            }
+            ToolbarItem(placement: .primaryAction) {
+                Button("Add to folder") { choosingFolders = true }.disabled(selectedPeople.isEmpty)
+            }
+        } else {
+            ToolbarItem(placement: .topBarLeading) {
+                Button { addingFolder = true } label: { Label("New folder", systemImage: "folder.badge.plus") }
+            }
+            ToolbarItemGroup(placement: .primaryAction) {
+                if !people.isEmpty {
+                    Button("Select") { withAnimation { editMode = .active } }
+                }
+                Button { showingAdd = true } label: { Label("Add person", systemImage: "plus") }
+            }
         }
     }
 
@@ -35,8 +68,8 @@ struct PeopleListView: View {
 
     var body: some View {
         NavigationStack {
-            List {
-                if search.isEmpty && !folders.isEmpty {
+            List(selection: $selection) {
+                if search.isEmpty && !folders.isEmpty && !selecting {
                     Section("Folders") {
                         ForEach(folders) { f in
                             NavigationLink(value: f) {
@@ -69,15 +102,12 @@ struct PeopleListView: View {
                 }
             }
             .searchable(text: $search, prompt: "Search people")
-            .navigationTitle("People")
-            .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
-                    Button { addingFolder = true } label: { Label("New folder", systemImage: "folder.badge.plus") }
-                }
-                ToolbarItem(placement: .primaryAction) {
-                    Button { showingAdd = true } label: { Label("Add person", systemImage: "plus") }
-                }
+            .navigationTitle(!selecting ? "People" : selection.isEmpty ? "Select people" : "\(selection.count) selected")
+            .environment(\.editMode, $editMode)
+            .sheet(isPresented: $choosingFolders) {
+                AddToFoldersSheet(people: selectedPeople, onAdded: stopSelecting)
             }
+            .toolbar { toolbar }
             .navigationDestination(for: Person.self) { PersonDetailView(person: $0) }
             .navigationDestination(for: PersonFolder.self) { FolderView(folder: $0) }
             .sheet(isPresented: $addingFolder) { FolderEditView(folder: nil) }

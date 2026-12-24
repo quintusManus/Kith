@@ -18,10 +18,8 @@ struct PersonEditView: View {
     @State var contactID = ""
     @State var choosingContact = false
     @State var firstNote = ""
-    @State var folderIDs: Set<UUID> = []
-    @State var newFolder = ""
-    @State var newFolders: [String] = []   // created when the person is saved
-    @FocusState var typingFolder: Bool
+    @State var folderChoices = FolderChoices()
+    @State var met = MetDetails()
     @State var direction: CatchUpDirection? = .me
     @State var method: CatchUpMethod?
     @State var catchUpText = ""
@@ -80,31 +78,10 @@ struct PersonEditView: View {
                          : "Linked to your Contacts app.")
                 }
                 Section("Folders") {
-                    ForEach(folders) { f in
-                        CheckRow(title: f.name, id: f.id, chosen: $folderIDs)
-                    }
-                    ForEach(newFolders, id: \.self) { folderName in
-                        HStack {
-                            Text(folderName)
-                            Spacer(minLength: 8)
-                            Button { withAnimation { newFolders.removeAll { $0 == folderName } } } label: {
-                                Image(systemName: "checkmark.circle.fill").font(.title3)
-                            }
-                            .buttonStyle(.borderless)
-                            .accessibilityLabel("Remove \(folderName)")
-                        }
-                    }
-                    HStack {
-                        TextField("New folder", text: $newFolder)
-                            .focused($typingFolder)
-                            .submitLabel(.done)
-                            .onSubmit(addFolder)
-                        if !trimmedFolder.isEmpty {
-                            Button("Add", action: addFolder)
-                                .buttonStyle(.borderless)
-                                .accessibilityLabel("Add folder")
-                        }
-                    }
+                    FolderChoiceRows(folders: folders, choices: $folderChoices)
+                }
+                Section("How you met") {
+                    MetFields(met: $met)
                 }
                 Section("Birthday") {
                     Toggle("Add birthday", isOn: $hasBirthday.animation())
@@ -187,30 +164,15 @@ struct PersonEditView: View {
         }
     }
 
-    private var trimmedFolder: String { newFolder.trimmingCharacters(in: .whitespacesAndNewlines) }
     private var typedFirstName: String { trimmedName.split(separator: " ").first.map(String.init) ?? "Them" }
-
-    /// Adds the typed folder to the list, or ticks it if it already exists.
-    private func addFolder() {
-        let folderName = trimmedFolder
-        guard !folderName.isEmpty else { return }
-        withAnimation {
-            if let existing = folders.named(folderName) {
-                folderIDs.insert(existing.id)
-            } else if !newFolders.contains(where: { $0.localizedCaseInsensitiveCompare(folderName) == .orderedSame }) {
-                newFolders.append(folderName)
-            }
-        }
-        newFolder = ""
-        typingFolder = true
-    }
 
     private func load() {
         guard !loaded else { return }
         loaded = true
-        if let folder { folderIDs = [folder.id] }
+        if let folder { folderChoices.ids = [folder.id] }
         guard let p = person else { return }
-        folderIDs = Set((p.folders ?? []).map(\.id))
+        folderChoices.ids = Set((p.folders ?? []).map(\.id))
+        met = MetDetails(p)
         name = p.name
         relationship = p.relationship
         phone = p.phone
@@ -238,7 +200,6 @@ struct PersonEditView: View {
     }
 
     private func save() {
-        addFolder()   // includes a folder that was typed but not added yet
         let p: Person
         if let person {
             p = person
@@ -257,13 +218,8 @@ struct PersonEditView: View {
         p.birthYear = hasBirthday ? (Int(year) ?? 0) : 0
         p.cadenceDays = cadence
         if person != nil { p.lastContact = hasLastContact ? lastContact : nil }
-        var chosenFolders = folders.filter { folderIDs.contains($0.id) }
-        for folderName in newFolders {
-            let f = PersonFolder(name: folderName)
-            context.insert(f)
-            chosenFolders.append(f)
-        }
-        p.folders = chosenFolders
+        p.folders = folderChoices.resolved(from: folders, in: context)
+        met.apply(to: p)
         let noteText = firstNote.trimmingCharacters(in: .whitespacesAndNewlines)
         if person == nil, !noteText.isEmpty {
             let n = Note(text: noteText)
